@@ -27,6 +27,8 @@ export interface MockOptions {
 
 export async function mockTelegram(page: Page, opts: MockOptions = {}) {
   await page.route('https://telegram.org/**', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }))
+  // Avatars come from the live Codeforces CDN; block them so screenshots never depend on the network
+  await page.route('https://userpic.codeforces.org/**', (r) => r.abort())
   await page.clock.setFixedTime(NOW)
   const data = { contests, profile, compareOne, compare, friends, activity, standings, upsolve, leaderboard, kepContests, kepStandings, kepProfile }
   await page.addInitScript(
