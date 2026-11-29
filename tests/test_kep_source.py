@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
 
 from cpstands.domain.contest import ContestPhase
@@ -19,10 +18,13 @@ from cpstands.sources.base import (
     SourcePort,
     UnknownHandleError,
 )
+from cpstands.sources.http import AiohttpClient
 from cpstands.sources.kep import KepClient, KepClientConfig, KepSource
 from cpstands.sources.kep.client import DEFAULT_USER_AGENT
 from cpstands.sources.kep.parser import ContestUnavailableError
+from tests.support import fake_http
 from tests.support.clock import FakeClock
+from tests.support.fake_http import FakeHttp
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "kep"
 NOT_FOUND = b'{"detail":"Not found.","message":"Not found."}'
@@ -44,46 +46,46 @@ def make_source(
     *,
     contests: dict[int, bytes] | None = None,
     config: KepClientConfig | None = None,
-    override: Callable[[httpx.Request], httpx.Response | None] | None = None,
-) -> tuple[KepSource, list[httpx.Request], FakeClock]:
-    seen: list[httpx.Request] = []
+    override: Callable[[fake_http.Request], fake_http.Response | None] | None = None,
+) -> tuple[KepSource, list[fake_http.Request], FakeClock]:
+    seen: list[fake_http.Request] = []
     details = contests or {502: fixture("contest_502.json"), 504: fixture("contest_504.json")}
 
-    def respond(request: httpx.Request) -> httpx.Response:
+    def respond(request: fake_http.Request) -> fake_http.Response:
         seen.append(request)
         if override is not None and (answer := override(request)) is not None:
             return answer
         path = request.url.path.removeprefix("/api").strip("/")
         parts = path.split("/")
         if parts == ["contests"]:
-            return httpx.Response(200, content=fixture("contests_page1.json"))
+            return fake_http.Response(200, content=fixture("contests_page1.json"))
         if parts[0] == "contests" and len(parts) >= 2:
             cid = int(parts[1])
             if cid not in details:
-                return httpx.Response(404, content=NOT_FOUND)
+                return fake_http.Response(404, content=NOT_FOUND)
             if len(parts) == 2:
-                return httpx.Response(200, content=details[cid])
+                return fake_http.Response(200, content=details[cid])
             if json.loads(details[cid])["status"] == -1:
-                return httpx.Response(401, content=UNAUTHORIZED)
+                return fake_http.Response(401, content=UNAUTHORIZED)
             if parts[2] == "problems":
-                return httpx.Response(200, content=fixture("problems_502.json"))
+                return fake_http.Response(200, content=fixture("problems_502.json"))
             if parts[2] == "contestants":
-                return httpx.Response(200, content=fixture("contestants_502.json"))
+                return fake_http.Response(200, content=fixture("contestants_502.json"))
         if parts[0] == "contests-rating" and len(parts) >= 2:
             name = parts[1].lower()
             if name not in USERS:
-                return httpx.Response(404, content=NOT_FOUND)
+                return fake_http.Response(404, content=NOT_FOUND)
             if len(parts) == 3:
-                return httpx.Response(200, content=fixture("rating_changes_user.json"))
+                return fake_http.Response(200, content=fixture("rating_changes_user.json"))
             body = json.loads(fixture(USERS[name].removeprefix("fixture:")))
             body["username"] = name  # server echoes its canonical spelling
-            return httpx.Response(200, content=json.dumps(body).encode())
+            return fake_http.Response(200, content=json.dumps(body).encode())
         if parts == ["attempts"]:
-            return httpx.Response(200, content=fixture("attempts_user_p1.json"))
-        return httpx.Response(404, content=NOT_FOUND)
+            return fake_http.Response(200, content=fixture("attempts_user_p1.json"))
+        return fake_http.Response(404, content=NOT_FOUND)
 
     clock = FakeClock()
-    http = httpx.AsyncClient(transport=httpx.MockTransport(respond), follow_redirects=False)
+    http = FakeHttp(respond)
     client = KepClient(
         config or KepClientConfig(),
         http=http,
@@ -94,7 +96,7 @@ def make_source(
     return KepSource(client), seen, clock
 
 
-def paths(seen: list[httpx.Request]) -> list[str]:
+def paths(seen: list[fake_http.Request]) -> list[str]:
     return [r.url.path.removeprefix("/api") for r in seen]
 
 
@@ -120,7 +122,7 @@ async def test_list_contests_reads_two_pages() -> None:
 async def test_list_contests_stops_after_the_last_page() -> None:
     one_page = json.loads(fixture("contests_page1.json"))
     one_page["pagesCount"] = 1
-    source, seen, _ = make_source(override=lambda r: httpx.Response(200, json=one_page))
+    source, seen, _ = make_source(override=lambda r: fake_http.Response(200, json=one_page))
     result = await source.list_contests()
     assert len(seen) == 1
     assert len(result.contests) == 10
@@ -213,7 +215,7 @@ async def test_invalid_handle_format_never_reaches_the_network() -> None:
 async def test_handles_are_percent_encoded_in_the_path() -> None:
     source, seen, _ = make_source()
     await source.resolve_handles(["a+b@c.d"])
-    assert seen[0].url.raw_path.decode().endswith("/contests-rating/a%2Bb%40c.d/")
+    assert seen[0].url.path.endswith("/contests-rating/a%2Bb%40c.d/")
 
 
 async def test_fetch_ratings() -> None:
@@ -272,10 +274,10 @@ def test_pacing_below_one_second_is_refused() -> None:
 async def test_retries_503_then_succeeds() -> None:
     calls = {"n": 0}
 
-    def flaky(request: httpx.Request) -> httpx.Response | None:
+    def flaky(request: fake_http.Request) -> fake_http.Response | None:
         calls["n"] += 1
         if calls["n"] == 1:
-            return httpx.Response(503)
+            return fake_http.Response(503)
         return None
 
     source, seen, clock = make_source(override=flaky)
@@ -288,10 +290,10 @@ async def test_retries_503_then_succeeds() -> None:
 async def test_retry_after_is_honoured() -> None:
     calls = {"n": 0}
 
-    def limited(request: httpx.Request) -> httpx.Response | None:
+    def limited(request: fake_http.Request) -> fake_http.Response | None:
         calls["n"] += 1
         if calls["n"] == 1:
-            return httpx.Response(429, headers={"Retry-After": "7"})
+            return fake_http.Response(429, headers={"Retry-After": "7"})
         return None
 
     source, _, clock = make_source(override=limited)
@@ -301,7 +303,7 @@ async def test_retry_after_is_honoured() -> None:
 
 async def test_persistent_5xx_gives_up_as_retryable() -> None:
     source, seen, _ = make_source(
-        config=KepClientConfig(max_retries=2), override=lambda r: httpx.Response(500)
+        config=KepClientConfig(max_retries=2), override=lambda r: fake_http.Response(500)
     )
     with pytest.raises(RetryableSourceError):
         await source.list_contests()
@@ -311,7 +313,7 @@ async def test_persistent_5xx_gives_up_as_retryable() -> None:
 async def test_circuit_opens_after_repeated_failures() -> None:
     source, seen, _ = make_source(
         config=KepClientConfig(max_retries=5, breaker_threshold=2),
-        override=lambda r: httpx.Response(500),
+        override=lambda r: fake_http.Response(500),
     )
     with pytest.raises(CircuitOpenError):
         await source.list_contests()
@@ -319,7 +321,7 @@ async def test_circuit_opens_after_repeated_failures() -> None:
 
 
 async def test_unexpected_client_error_is_permanent() -> None:
-    source, seen, _ = make_source(override=lambda r: httpx.Response(403))
+    source, seen, _ = make_source(override=lambda r: fake_http.Response(403))
     with pytest.raises(PermanentSourceError):
         await source.list_contests()
     assert len(seen) == 1
@@ -328,7 +330,9 @@ async def test_unexpected_client_error_is_permanent() -> None:
 async def test_declared_oversize_body_is_refused() -> None:
     source, _, _ = make_source(
         config=KepClientConfig(max_body_bytes=1000),
-        override=lambda r: httpx.Response(200, content=b"[]", headers={"Content-Length": "5000"}),
+        override=lambda r: fake_http.Response(
+            200, content=b"[]", headers={"Content-Length": "5000"}
+        ),
     )
     with pytest.raises(ResponseTooLargeError):
         await source.fetch_full_standings(502)
@@ -343,6 +347,7 @@ async def test_streamed_oversize_body_is_refused() -> None:
 async def test_default_client_identifies_itself() -> None:
     client = KepClient()
     try:
+        assert isinstance(client._http, AiohttpClient)
         assert client._http.headers["User-Agent"] == DEFAULT_USER_AGENT
         assert "cpstands" in DEFAULT_USER_AGENT
         assert client.config.base_url == "https://kep.uz/api"
@@ -359,9 +364,9 @@ async def test_full_names_in_a_live_payload_never_reach_results() -> None:
         row["country"] = "zz"
     payload = json.dumps(rows).encode()
 
-    def with_names(request: httpx.Request) -> httpx.Response | None:
+    def with_names(request: fake_http.Request) -> fake_http.Response | None:
         if request.url.path.endswith("/contestants/"):
-            return httpx.Response(200, content=payload)
+            return fake_http.Response(200, content=payload)
         return None
 
     source, _, _ = make_source(override=with_names)

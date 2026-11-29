@@ -22,7 +22,7 @@ External actors: Telegram users (end users), the operator (single maintainer), C
 | Container | Technology | Responsibility |
 |---|---|---|
 | `bot` | Python 3.13, aiogram 3.31 (EVID-014) | Receives updates, handles commands and callbacks, renders texts, sends and edits messages |
-| `ingest` | Python, httpx | Fetches contests and standings from sources, normalizes them, writes snapshots and events |
+| `ingest` | Python, aiohttp | Fetches contests and standings from sources, normalizes them, writes snapshots and events |
 | `scheduler` | Python | Plans reminders and refresh cycles, claims due jobs, triggers delivery |
 | `notifier` | Python | Turns events into per-chat alerts, batches them, enforces Telegram rate budgets, performs idempotent sends |
 | `db` | PostgreSQL 16 | Single source of truth: chats, watch lists, contests, snapshots, events, jobs, deliveries, health |

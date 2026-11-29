@@ -4,41 +4,42 @@ import json
 import random
 from datetime import UTC, datetime
 
-import httpx
 import pytest
 
 from cpstands.domain.contest import ContestPhase
 from cpstands.sources.base import PermanentSourceError, SourcePort
 from cpstands.sources.codeforces import ClientConfig, CodeforcesClient, CodeforcesSource
+from tests.support import fake_http
 from tests.support.clock import FakeClock
+from tests.support.fake_http import FakeHttp
 from tests.support.synth import load_fixture
 
 KNOWN = {"tourist": "tourist", "jiangly": "jiangly", "benq": "Benq", "um_nik": "Um_nik"}
 
 
 def make_source(
-    handler: httpx.MockTransport | None = None,
-) -> tuple[CodeforcesSource, list[httpx.Request]]:
-    seen: list[httpx.Request] = []
+    handler: object = None,
+) -> tuple[CodeforcesSource, list[fake_http.Request]]:
+    seen: list[fake_http.Request] = []
 
-    def respond(request: httpx.Request) -> httpx.Response:
+    def respond(request: fake_http.Request) -> fake_http.Response:
         seen.append(request)
-        path = request.url.path
+        path = request.path
         if path.endswith("contest.list"):
-            return httpx.Response(200, content=load_fixture("contest_list.json"))
+            return fake_http.Response(200, content=load_fixture("contest_list.json"))
         if path.endswith("contest.standings"):
-            return httpx.Response(200, content=load_fixture("standings_small.json"))
+            return fake_http.Response(200, content=load_fixture("standings_small.json"))
         if path.endswith("user.info"):
-            requested = request.url.params["handles"].split(";")
+            requested = request.params["handles"].split(";")
             for handle in requested:
                 if handle.lower() not in KNOWN:
                     body = {
                         "status": "FAILED",
                         "comment": f"handles: User with handle {handle} not found",
                     }
-                    return httpx.Response(400, content=json.dumps(body).encode())
+                    return fake_http.Response(400, content=json.dumps(body).encode())
             result = [{"handle": KNOWN[h.lower()]} for h in requested]
-            return httpx.Response(
+            return fake_http.Response(
                 200, content=json.dumps({"status": "OK", "result": result}).encode()
             )
         if path.endswith("user.rating"):
@@ -46,15 +47,15 @@ def make_source(
                 "contestId": 7, "contestName": "Round", "rank": 3, "oldRating": 1500,
                 "newRating": 1530, "ratingUpdateTimeSeconds": 1_700_000_000,
             }  # fmt: skip
-            return httpx.Response(
+            return fake_http.Response(
                 200, content=json.dumps({"status": "OK", "result": [row]}).encode()
             )
         if path.endswith("contest.ratingChanges"):
-            if request.url.params["contestId"] == "8":
+            if request.params["contestId"] == "8":
                 body = {"status": "FAILED", "comment": "contestId: Rating changes are unavailable"}
-                return httpx.Response(400, content=json.dumps(body).encode())
+                return fake_http.Response(400, content=json.dumps(body).encode())
             row = {"handle": "tourist", "rank": 1, "oldRating": 3800, "newRating": 3850}
-            return httpx.Response(
+            return fake_http.Response(
                 200, content=json.dumps({"status": "OK", "result": [row]}).encode()
             )
         if path.endswith("user.status"):
@@ -62,12 +63,12 @@ def make_source(
                 "id": 11, "contestId": 7, "creationTimeSeconds": 1_700_000_100, "verdict": "OK",
                 "problem": {"index": "B", "name": "Bees"}, "author": {"participantType": "PRACTICE"},
             }  # fmt: skip
-            return httpx.Response(
+            return fake_http.Response(
                 200, content=json.dumps({"status": "OK", "result": [row]}).encode()
             )
-        return httpx.Response(404)
+        return fake_http.Response(404)
 
-    http = httpx.AsyncClient(transport=httpx.MockTransport(respond), follow_redirects=False)
+    http = FakeHttp(respond)
     client = CodeforcesClient(
         ClientConfig(),
         http=http,

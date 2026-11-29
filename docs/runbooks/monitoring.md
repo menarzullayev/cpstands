@@ -15,7 +15,7 @@
 
    The check is marked up again, with a "now UP" message, on the next successful ping.
 5. **Configuration:** `HEALTHCHECKS_PING_URL` in `.env`. The URL is a secret: anyone who has it
-   can fake pings. It is never logged; the ping goes through aiohttp, because httpx logs URLs.
+   can fake pings. It is never logged; the ping goes through aiohttp, whose client does not log request URLs.
    Without the variable, nothing is pinged.
 
 ## Checked on 2026-11-08

@@ -13,10 +13,9 @@ import secrets
 import time
 from collections.abc import Callable, Mapping
 
-import httpx
-
 from cpstands.sources.base import PermanentSourceError, RetryableSourceError
 from cpstands.sources.codeforces.client import DEFAULT_BASE_URL, DEFAULT_USER_AGENT
+from cpstands.sources.http import AiohttpClient, HttpError, HttpPort
 
 METHOD = "user.friends"
 TIMEOUT_S = 15.0
@@ -43,7 +42,7 @@ async def fetch_friends(
     api_key: str,
     api_secret: str,
     *,
-    http: httpx.AsyncClient | None = None,
+    http: HttpPort | None = None,
     base_url: str = DEFAULT_BASE_URL,
     now: Callable[[], float] = time.time,
     rand: Callable[[], str] = _rand,
@@ -52,13 +51,13 @@ async def fetch_friends(
     params = {"apiKey": api_key, "time": str(int(now()))}
     params["apiSig"] = sign(METHOD, params, api_secret, rand())
     own = http is None
-    client = http or httpx.AsyncClient(
-        timeout=TIMEOUT_S, headers={"User-Agent": DEFAULT_USER_AGENT}, follow_redirects=False
+    client: HttpPort = http or AiohttpClient(
+        timeout_s=TIMEOUT_S, headers={"User-Agent": DEFAULT_USER_AGENT}
     )
     try:
         response = await client.get(f"{base_url}/{METHOD}", params=params)
-    except httpx.HTTPError:
-        # Not chained and without httpx's text: it may contain the URL, which holds the key.
+    except HttpError:
+        # Not chained and without the library's text: it may contain the URL, which holds the key.
         raise RetryableSourceError("could not reach Codeforces") from None
     finally:
         if own:
