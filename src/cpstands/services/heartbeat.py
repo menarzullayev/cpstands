@@ -13,7 +13,6 @@ import time
 from collections.abc import Awaitable, Callable
 
 import aiohttp
-import httpx
 import structlog
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -71,7 +70,7 @@ Pinger = Callable[[str], Awaitable[None]]
 
 
 async def http_ping(url: str) -> None:
-    # aiohttp, not httpx: httpx logs every request URL at INFO, and this URL is a secret.
+    # This URL is a secret: aiohttp's client does not log request URLs (a test checks it).
     timeout = aiohttp.ClientTimeout(total=PING_TIMEOUT_S)
     async with aiohttp.ClientSession(timeout=timeout) as session, session.get(url) as response:
         await response.read()
@@ -121,7 +120,7 @@ class Heartbeat:
             return
         try:
             await self._pinger(self._ping_url + suffix)
-        except (aiohttp.ClientError, httpx.HTTPError, OSError, TimeoutError):
+        except (aiohttp.ClientError, OSError, TimeoutError):
             # The monitor being unreachable must never disturb the bot; it alerts on silence.
             log.warning("monitor_ping_failed")  # the URL is a secret and is not logged
 

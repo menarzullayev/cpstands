@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 
-import httpx
 import pytest
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import DeleteMessage
@@ -16,7 +15,10 @@ from cpstands.db import repos
 from cpstands.services.watchlist import DEFAULT_LIMIT
 from cpstands.sources.base import PermanentSourceError, RetryableSourceError
 from cpstands.sources.codeforces import friends as cf
+from cpstands.sources.http import TransportError
+from tests.support import fake_http
 from tests.support.clock import FakeClock
+from tests.support.fake_http import FakeHttp
 from tests.support.telegram import message_update
 from tests.test_bot import I18N, PRIVATE, Harness
 from tests.test_bot import harness as harness  # the shared fixture
@@ -46,14 +48,10 @@ def test_signature_depends_on_every_part() -> None:
 # ------------------------------------------------------------------ the call
 
 
-def client(handler: httpx.MockTransport) -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=handler)
+async def call(response: fake_http.Response | Exception) -> tuple[str, ...]:
+    seen: list[fake_http.Request] = []
 
-
-async def call(response: httpx.Response | Exception) -> tuple[str, ...]:
-    seen: list[httpx.Request] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
+    def respond(request: fake_http.Request) -> fake_http.Response:
         seen.append(request)
         if isinstance(response, Exception):
             raise response
@@ -62,40 +60,40 @@ async def call(response: httpx.Response | Exception) -> tuple[str, ...]:
     return await cf.fetch_friends(
         KEY,
         SECRET,
-        http=client(httpx.MockTransport(respond)),
+        http=FakeHttp(respond),
         now=lambda: 1_700_000_000.0,
         rand=lambda: RAND,
     )
 
 
-def ok(result: object) -> httpx.Response:
-    return httpx.Response(200, content=json.dumps({"status": "OK", "result": result}).encode())
+def ok(result: object) -> fake_http.Response:
+    return fake_http.Response(200, content=json.dumps({"status": "OK", "result": result}).encode())
 
 
-def failed(comment: str) -> httpx.Response:
-    return httpx.Response(
+def failed(comment: str) -> fake_http.Response:
+    return fake_http.Response(
         400, content=json.dumps({"status": "FAILED", "comment": comment}).encode()
     )
 
 
 async def test_the_request_is_signed_and_never_carries_the_secret() -> None:
-    seen: list[httpx.Request] = []
+    seen: list[fake_http.Request] = []
 
-    def respond(request: httpx.Request) -> httpx.Response:
+    def respond(request: fake_http.Request) -> fake_http.Response:
         seen.append(request)
         return ok(["tourist", "Petr"])
 
     friends = await cf.fetch_friends(
         KEY,
         SECRET,
-        http=client(httpx.MockTransport(respond)),
+        http=FakeHttp(respond),
         now=lambda: 1_700_000_000.0,
         rand=lambda: RAND,
     )
     assert friends == ("tourist", "Petr")
     (request,) = seen
-    assert request.url.path.endswith("/user.friends")
-    params = dict(request.url.params)
+    assert request.path.endswith("/user.friends")
+    params = dict(request.params)
     assert set(params) == {"apiKey", "time", "apiSig"}
     assert params["apiKey"] == KEY
     assert params["apiSig"] == cf.sign(
@@ -126,10 +124,10 @@ async def test_other_refusals_are_permanent_but_not_a_credentials_error() -> Non
 
 async def test_outages_are_retryable_and_never_leak_the_key() -> None:
     for response in (
-        httpx.Response(503),
-        httpx.Response(429),
-        httpx.Response(200, content=b"<html>maintenance</html>"),
-        httpx.ConnectError(f"boom {KEY} {SECRET}"),
+        fake_http.Response(503),
+        fake_http.Response(429),
+        fake_http.Response(200, content=b"<html>maintenance</html>"),
+        TransportError(f"boom {KEY} {SECRET}"),
     ):
         with pytest.raises(RetryableSourceError) as info:
             await call(response)
@@ -137,16 +135,16 @@ async def test_outages_are_retryable_and_never_leak_the_key() -> None:
         assert SECRET not in str(info.value)
         assert info.value.__cause__ is None
         if isinstance(response, Exception):
-            assert info.value.__suppress_context__  # httpx's text may hold the URL
+            assert info.value.__suppress_context__  # the transport's text may hold the URL
 
 
 async def test_odd_answers_are_refused() -> None:
     with pytest.raises(PermanentSourceError):
         await call(ok({"not": "a list"}))
     with pytest.raises(PermanentSourceError):
-        await call(httpx.Response(200, content=b"[1, 2]"))
+        await call(fake_http.Response(200, content=b"[1, 2]"))
     with pytest.raises(PermanentSourceError):
-        await call(httpx.Response(200, content=b"x" * (cf.MAX_BODY + 1)))
+        await call(fake_http.Response(200, content=b"x" * (cf.MAX_BODY + 1)))
 
 
 # ------------------------------------------------------------------ the gate
