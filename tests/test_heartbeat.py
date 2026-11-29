@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 
-import httpx
+import aiohttp
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -92,7 +92,7 @@ async def test_a_database_failure_reports_fail_at_once(
 async def test_an_unreachable_monitor_never_breaks_the_bot(
     sessions: async_sessionmaker[AsyncSession], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    pings = Pings(httpx.ConnectError("down"))
+    pings = Pings(aiohttp.ClientConnectionError("down"))
     hb = Heartbeat(
         sessions, commit="c", version="v", ping_url="https://hc-ping.com/secret-uuid", pinger=pings
     )
@@ -128,9 +128,8 @@ async def test_the_real_ping_never_logs_its_url(caplog: pytest.LogCaptureFixture
     url = f"http://127.0.0.1:{port}/secret-uuid-123"
     try:
         caplog.set_level(logging.DEBUG)
-        # Control: httpx does log the full URL of a successful request.
-        async with httpx.AsyncClient() as client:
-            await client.get(url)
+        # Control: the capture would see the URL if anything logged it.
+        logging.getLogger("aiohttp.client").debug("control %s", url)
         assert "secret-uuid-123" in caplog.text
         caplog.clear()
         await http_ping(url)

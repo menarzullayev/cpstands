@@ -121,7 +121,7 @@ def configure_logging(
 
 
 class _StdlibRedactionFilter(logging.Filter):
-    """Redact secrets in records coming from third-party libraries (httpx, aiogram, sqlalchemy)."""
+    """Redact secrets in records from third-party libraries (aiohttp, aiogram, sqlalchemy)."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         record.msg = redact_string(record.getMessage())
