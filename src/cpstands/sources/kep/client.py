@@ -18,7 +18,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
-import httpx
 import structlog
 
 from cpstands.domain.contest import FetchMeta
@@ -34,6 +33,7 @@ from cpstands.sources.governor import (
     SystemClock,
     backoff_delay,
 )
+from cpstands.sources.http import AiohttpClient, HttpPort, TimeoutException, TransportError
 
 log = structlog.get_logger(__name__)
 
@@ -99,7 +99,7 @@ class KepClient:
         self,
         config: KepClientConfig | None = None,
         *,
-        http: httpx.AsyncClient | None = None,
+        http: HttpPort | None = None,
         clock: Clock | None = None,
         rng: random.Random | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -108,10 +108,9 @@ class KepClient:
         self._clock: Clock = clock or SystemClock()
         self._rng = rng or random.Random()  # noqa: S311 - jitter only, not security
         self._now = now
-        self._http = http or httpx.AsyncClient(
-            timeout=httpx.Timeout(self.config.timeout_s),
+        self._http: HttpPort = http or AiohttpClient(
+            timeout_s=self.config.timeout_s,
             headers={"User-Agent": self.config.user_agent},
-            follow_redirects=False,
         )
         self._owns_http = http is None
         self._governor = RateGovernor(self.config.min_interval_s, clock=self._clock, rng=self._rng)
@@ -193,12 +192,10 @@ class KepClient:
                         raise ResponseTooLargeError("body exceeded the size limit while streaming")
                 headers = response.headers
                 wire = response.num_bytes_downloaded
-        except httpx.TimeoutException as exc:
+        except TimeoutException as exc:
             raise RetryableSourceError("timeout calling kep") from exc
-        except httpx.TransportError as exc:
-            raise RetryableSourceError(
-                f"transport error calling kep: {type(exc).__name__}"
-            ) from exc
+        except TransportError as exc:
+            raise RetryableSourceError(f"transport error calling kep: {exc}") from exc
         meta = FetchMeta(
             fetched_at=self._now(),
             duration_s=self._clock.monotonic() - started,
