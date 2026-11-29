@@ -82,11 +82,11 @@ A bad route opens Home.
 Telegram is mocked in `e2e/mock.ts`. Its answers are real endpoint output, captured by
 `npm run fixtures`, which needs `TGCLOUD_TOKEN`.
 
-Visual baselines are rendered in the `mcr.microsoft.com/playwright:v1.65.0-noble` image, the
+Visual baselines are rendered in the `mcr.microsoft.com/playwright:v1.65.1-noble` image, the
 same one CI uses. To refresh them after a deliberate design change:
 
 ```bash
-docker run --rm --ipc=host -e CI=1 -v "$PWD:/work" -v cpstands-miniapp-nm:/work/node_modules -w /work   mcr.microsoft.com/playwright:v1.65.0-noble   sh -c "npm ci && npm run build && npx playwright test e2e/visual.spec.ts --update-snapshots"
+docker run --rm --ipc=host -e CI=1 -v "$PWD:/work" -v cpstands-miniapp-nm:/work/node_modules -w /work   mcr.microsoft.com/playwright:v1.65.1-noble   sh -c "npm ci && npm run build && npx playwright test e2e/visual.spec.ts --update-snapshots"
 ```
 
 The story background `public/story.png` is rendered by `node scripts/render-story.mjs`.
