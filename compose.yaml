@@ -9,12 +9,12 @@ services:
   db:
     # Development and tests only; production uses the hosted database.
     profiles: ["dev"]
-    # The official postgres:16-alpine without gosu, started as `postgres`
+    # The official postgres:18-alpine without gosu, started as `postgres`
     # (the reasons are in the Dockerfile). Built on the first `up`; to pick up a
     # new minor release: docker compose --profile dev build --pull db
     build:
       context: ./docker/dev-db
-    image: cpstands-dev-db:16
+    image: cpstands-dev-db:18
     restart: unless-stopped
     environment:
       POSTGRES_USER: cpstands
@@ -23,7 +23,7 @@ services:
     ports:
       - "127.0.0.1:${CPSTANDS_DB_PORT:-5440}:5432"
     volumes:
-      - pgdata-dev:/var/lib/postgresql/data
+      - pgdata-dev18:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U cpstands -d cpstands"]
       interval: 5s
@@ -63,4 +63,4 @@ services:
         condition: service_completed_successfully
 
 volumes:
-  pgdata-dev:
+  pgdata-dev18:
