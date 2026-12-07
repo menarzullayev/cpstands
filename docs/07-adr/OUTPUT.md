@@ -20,7 +20,7 @@ routine reversible decisions are agent-approved and listed for transparency.
 | ADR-012 | Tooling and CI: uv, ruff, mypy, pytest, pip-audit, GitHub Actions | ACCEPTED | agent (routine, reversible) |
 | ADR-013 | Configuration and secrets handling | ACCEPTED | agent (routine, reversible) |
 | ADR-014 | Backups: manual by the owner, no automated off-site copy | ACCEPTED | owner (DEC-008) |
-| ADR-015 | Deployment through a confined self-hosted GitHub runner (added during stage 10) | ACCEPTED | owner (DEC-010) |
+| ADR-015 | Deployment through a confined self-hosted GitHub runner (added during stage 10) | SUPERSEDED 2026-12-07 (manual deploy on the PC) | owner (DEC-010) |
 
 ---
 
@@ -209,7 +209,7 @@ routine reversible decisions are agent-approved and listed for transparency.
 ## ADR-015 Deployment through a confined self-hosted GitHub runner
 
 - **Decision ID:** ADR-015 (linked decision record DEC-010)
-- **Status:** ACCEPTED (added on 2026-11-08 during stage 10; revisits the delivery approach only, no other decision changes)
+- **Status:** SUPERSEDED on 2026-12-07 by the owner: the runner was never registered; `deploy.yml` is removed and deploys are manual on the PC (docs/runbooks/deploy.md), which is this ADR's own reversal path. Originally ACCEPTED on 2026-11-08 during stage 10.
 - **Context / problem:** Deliver releases to the home PC with little manual work (REQ-N10) without weakening security (REQ-N09).
 - **Options considered:** manual pull-based deploy script; self-hosted GitHub runner; a pull agent on the PC (for example a registry watcher).
 - **Selected solution:** A self-hosted runner dedicated to one deploy workflow, confined as follows: build and test only on GitHub-hosted runners; deploy workflow triggers only on release tags or owner dispatch; protected environment with required owner approval; approval required for outside contributors' workflows; no pull-request events reach the runner; unprivileged runner account; pinned action SHAs; minimal token permissions; manual script as fallback.

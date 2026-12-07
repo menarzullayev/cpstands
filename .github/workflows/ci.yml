@@ -1,4 +1,4 @@
-# Continuous integration. Runs only on GitHub-hosted runners (never on the self-hosted deploy runner, ADR-015).
+# Continuous integration on GitHub-hosted runners. Deploys are manual on the PC (docs/runbooks/deploy.md).
 # Third-party actions are pinned to commit SHAs; the version is in the trailing comment.
 name: CI
 
