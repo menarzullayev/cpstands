@@ -28,19 +28,12 @@ The deploy is done when `/readyz` answers `ready: true` and its `commit` equals
 
 Secrets live in `.env` (or the file named by `CPSTANDS_ENV_FILE`), never in the repository.
 
-## Through the workflow (not in use)
+## No deploy workflow
 
-`.github/workflows/deploy.yml` does the same steps on a self-hosted runner (labels
-`self-hosted`, `windows`, `cpstands`): it builds the image with `GIT_SHA`, runs migrations,
-starts the bot, waits for `/readyz`, fails unless the running commit equals the deployed one,
-and puts the previous image back on failure.
-
-No such runner is registered on the PC. Until 2026-11-15 the workflow started by itself after
-every green CI run on `main`, and each run stayed queued until GitHub dropped it. The automatic
-trigger was removed then (owner decision); the workflow now starts only from "Run workflow".
-Registering the runner of ADR-015 and restoring the trigger is a separate decision. If that is
-done, keep "Require approval for all outside collaborators" enabled for workflows in the
-repository settings: the job runs on the maintainer's machine.
+There is no deploy workflow. The self-hosted runner of ADR-015 was never registered, and on
+2026-12-07 the owner chose to keep deploys manual on the PC and removed `deploy.yml`
+(ADR-015 superseded). An SSH deploy from GitHub-hosted runners comes back when the bot
+moves to a server.
 
 ## Rollback
 
